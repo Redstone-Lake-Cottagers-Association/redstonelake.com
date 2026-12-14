@@ -1,0 +1,98 @@
+# Deploys this app to the home server (Proxmox, side VM) with Kamal.
+# Runs on every push to main, and on demand from the Actions tab ("Run workflow"),
+# where you can also roll back to an earlier version.
+name: Deploy to home server
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      rollback_to:
+        description: "Roll back to this version (a git commit SHA). Leave empty to deploy the selected branch."
+        required: false
+        default: ""
+
+# One deploy at a time; a second push waits for the first instead of racing it.
+concurrency:
+  group: deploy-home-redstonelake
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write   # push the built image to GitHub's private registry (ghcr.io)
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      # Same gate as the old Fly deploy: the news articles and topics must validate first.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Validate news articles and topics
+        if: ${{ !inputs.rollback_to }}
+        run: |
+          npm ci --no-audit --no-fund
+          npm run validate:content
+
+      # Join the private Tailscale network for this job only (tag:ci may only reach the
+      # side VM's SSH port; the node disappears when the job ends).
+      - uses: tailscale/github-action@6cae46e2d796f265265cfcf628b72a32b4d7cade # v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - uses: webfactory/ssh-agent@a6f90b1f127823b31d4d4a8d96047790581349bd # v0.9.1
+        with:
+          ssh-private-key: ${{ secrets.DEPLOY_SSH_KEY }}
+
+      - name: Trust only the deploy server's known host key
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.DEPLOY_KNOWN_HOSTS }}" >> ~/.ssh/known_hosts
+
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
+        with:
+          ruby-version: "3.3"
+
+      - name: Install Kamal
+        run: gem install kamal -v 2.12.0 --no-document
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Deploy
+        if: ${{ !inputs.rollback_to }}
+        # One automatic retry: right after a push the registry occasionally isn't ready
+        # for the server to pull the new image yet (seen once on Dec 14).
+        run: |
+          kamal deploy || { echo "First attempt failed; retrying once in 20 seconds"; sleep 20; kamal deploy; }
+        env:
+          KAMAL_REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          ALERT_WEBHOOK: ${{ secrets.ALERT_WEBHOOK }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MAILCHIMP_API_KEY: ${{ secrets.MAILCHIMP_API_KEY }}
+          MEMBERSHIP_SHEET_WEBHOOK: ${{ secrets.MEMBERSHIP_SHEET_WEBHOOK }}
+          NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN: ${{ secrets.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN }}
+          OPENAQ_API_KEY: ${{ secrets.OPENAQ_API_KEY }}
+          OPENWEATHER_API_KEY: ${{ secrets.OPENWEATHER_API_KEY }}
+
+      - name: Roll back
+        if: ${{ inputs.rollback_to }}
+        run: kamal rollback "${{ inputs.rollback_to }}"
+        env:
+          KAMAL_REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          ALERT_WEBHOOK: ${{ secrets.ALERT_WEBHOOK }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MAILCHIMP_API_KEY: ${{ secrets.MAILCHIMP_API_KEY }}
+          MEMBERSHIP_SHEET_WEBHOOK: ${{ secrets.MEMBERSHIP_SHEET_WEBHOOK }}
+          NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN: ${{ secrets.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN }}
+          OPENAQ_API_KEY: ${{ secrets.OPENAQ_API_KEY }}
+          OPENWEATHER_API_KEY: ${{ secrets.OPENWEATHER_API_KEY }}
