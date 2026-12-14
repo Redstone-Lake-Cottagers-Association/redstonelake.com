@@ -1,0 +1,44 @@
+# Dependabot: pull requests for outdated or vulnerable dependencies. Nothing deploys on its
+# own: merging a pull request is what deploys. Base images are pinned to an exact digest, so
+# a patched base image arrives as a pull request too.
+# Major-version jumps (and Python/Node version changes) are never proposed: those are done
+# deliberately, tested first. If a security fix needs one, its alert stays open until then.
+version: 2
+updates:
+- package-ecosystem: npm
+  directory: /
+  schedule:
+    interval: weekly
+    day: monday
+  open-pull-requests-limit: 5
+  groups:
+    minor-and-patch:
+      update-types:
+      - minor
+      - patch
+  ignore:
+  - dependency-name: '*'
+    update-types:
+    - version-update:semver-major
+- package-ecosystem: docker
+  directory: /
+  schedule:
+    interval: weekly
+    day: monday
+  ignore:
+  - dependency-name: '*'
+    update-types:
+    - version-update:semver-major
+    - version-update:semver-minor
+- package-ecosystem: github-actions
+  directory: /
+  schedule:
+    interval: monthly
+  groups:
+    actions:
+      patterns:
+      - '*'
+  ignore:
+  - dependency-name: '*'
+    update-types:
+    - version-update:semver-major

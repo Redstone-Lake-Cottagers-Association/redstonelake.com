@@ -1,0 +1,53 @@
+# Deploy to the home server (Proxmox, redstone-lake VM) with Kamal. See .github/workflows/deploy-home.yml.
+# The VM runs its own Cloudflare tunnel connector (association's Cloudflare account) to kamal-proxy on port 80.
+service: redstonelake
+image: redstone-lake-cottagers-association/redstonelake-com
+
+servers:
+  web:
+    hosts:
+      - <%= ENV.fetch("DEPLOY_HOST") %>
+    options:
+      memory: 1g
+      cpus: 1
+
+ssh:
+  user: deploy
+
+proxy:
+  ssl: false            # Cloudflare handles HTTPS; traffic arrives through the tunnel
+  hosts:
+    - redstonelakes.ca
+    - www.redstonelakes.ca   # the app redirects www to the bare domain
+  app_port: 3000
+  healthcheck:
+    path: /api/live
+    interval: 3
+    timeout: 5
+
+registry:
+  server: ghcr.io
+  username: <%= ENV.fetch("GITHUB_ACTOR", "ndroo") %>
+  password:
+    - KAMAL_REGISTRY_PASSWORD
+
+builder:
+  arch: amd64
+  args:
+    NEXT_PUBLIC_BRAND: rala
+  cache:
+    type: gha
+
+env:
+  clear:
+    NODE_ENV: production
+  secret:
+    - ALERT_WEBHOOK
+    - ANTHROPIC_API_KEY
+    - MAILCHIMP_API_KEY
+    - MEMBERSHIP_SHEET_WEBHOOK
+    - NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN
+    - OPENAQ_API_KEY
+    - OPENWEATHER_API_KEY
+
+retain_containers: 5   # keep the last 5 versions for instant rollback
