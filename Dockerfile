@@ -1,5 +1,7 @@
 # Use the official Node.js 22 image (Next.js 16 needs Node 20.9+)
-FROM node:22-alpine AS base
+# Base image from our copy in GitHub's registry, not Docker Hub (Dec 16 2026: GitHub's runners couldn't pull from
+# Docker Hub). To change versions, add the new one to listingai-v2/self-hosting/scripts/mirror-images.sh first.
+FROM ghcr.io/mappedby/mirror/node:22-alpine AS base
 
 # Install dependencies only when needed
 FROM base AS deps

@@ -66,7 +66,15 @@ jobs:
       - name: Install Kamal
         run: gem install kamal -v 2.12.0 --no-document
 
+      # Docker's build tool from our copy in GitHub's registry, not Docker Hub (Dec 16 2026: GitHub's runners couldn't
+      # pull from Docker Hub). Kamal reuses a builder named kamal-local-docker-container if it exists, so it's made here
+      # with the same image.
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        with:
+          driver-opts: image=ghcr.io/mappedby/mirror/moby/buildkit:buildx-stable-1
+
+      - name: Kamal's builder, from the same copy
+        run: docker buildx create --name kamal-local-docker-container --driver=docker-container --driver-opt image=ghcr.io/mappedby/mirror/moby/buildkit:buildx-stable-1
 
       - name: Deploy
         if: ${{ !inputs.rollback_to }}
